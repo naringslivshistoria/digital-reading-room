@@ -11,12 +11,16 @@ const pageTypeConfig = [
     description: 'Bild (Foton & Inscanningar)',
   },
   {
-    values: ['Film', 'Text', 'Unknown'],
+    values: ['Film', 'Text'],
     description: 'Ljud & Video',
   },
   {
-    values: ['PDF', 'Word', 'Powerpoint', 'Excel'],
+    values: ['Pdf', 'Word', 'Powerpoint', 'Excel'],
     description: 'Dokument',
+  },
+  {
+    values: ['Unknown'],
+    description: 'Okänt',
   },
 ]
 
