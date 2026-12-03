@@ -2,7 +2,7 @@
 
 Backend for Företagskällan, an AI chat where students explore CFN's archives.
 
-Contains login against the reading room's user database and a chat endpoint that streams answers from the agent (RAG). For now the agent is a mock with made-up sources; the real one is built in `src/services/agentService/`.
+Contains login against the reading room's user database and a chat endpoint that streams answers from the RAG. For now the answer is a mock with made-up sources; the real RAG is built in `src/services/ragService/`.
 
 ## Running locally
 
@@ -26,8 +26,8 @@ Configuration is set via environment variables (`@iteam/config`, double undersco
 | `LLM__BASE_URL` | OpenAI-compatible API (Azure OpenAI v1, Berget, vLLM) | `http://localhost:8000/v1` |
 | `LLM__API_KEY` | API key | – |
 | `LLM__MODEL` | Model name/deployment | – |
-| `AGENT__MODE` | `mock` (made-up answer with sources) or `llm` (the LLM directly, without sources) | `mock` |
-| `AGENT__MOCK_DELAY_MS` | Pause between words in the mock | `40` |
+| `RAG__MODE` | `mock` (made-up answer with sources) or `llm-only` (the LLM directly, without sources) | `mock` |
+| `RAG__MOCK_DELAY_MS` | Pause between words in the mock | `40` |
 
 ## API
 
@@ -48,11 +48,11 @@ curl -N -b jar -H 'Content-Type: application/json' \
   -d '{"messages":[{"role":"user","content":"Vad gjorde ASEA?"}]}' localhost:4010/chat
 ```
 
-## The agent and the `/chat` events
+## The RAG and the `/chat` events
 
-`/chat` calls `askAgent({ userId, messages, signal })` in `src/services/agentService`. `userId` is `sub` from the verified JWT; the agent looks up the student's access rights itself (RLS), so no access rights are passed and nothing in the request body decides what the student may see.
+`/chat` calls `streamAnswer({ userId, messages, signal })` in `src/services/ragService`. `userId` is `sub` from the verified JWT; the RAG looks up the student's access rights itself (RLS), so no access rights are passed and nothing in the request body decides what the student may see.
 
-The agent's events are forwarded as SSE. The source fields follow the reading room's ES documents:
+The answer events are forwarded as SSE. The source fields follow the reading room's ES documents:
 
 ```
 event: sources
@@ -74,7 +74,7 @@ event: done
 data: {"finishReason":"stop"}
 ```
 
-If something fails after the stream has started, `event: error` with `{ "message": "…" }` is sent instead of `done`. The types are in `agentService/types.ts`.
+If something fails after the stream has started, `event: error` with `{ "message": "…" }` is sent instead of `done`. The types are in `ragService/types.ts`.
 
 ## Platform access
 

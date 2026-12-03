@@ -1,12 +1,12 @@
 // Calls the LLM directly without vector search, so the answer has no sources.
-// Only for trying a real model before the RAG agent exists.
+// The baseline for evals: the same questions through llm-only and rag show what retrieval adds.
 import { streamChat } from './llmClient'
-import { AgentEvent, AgentRequest } from './types'
+import { AnswerEvent, AnswerRequest } from './types'
 
-export async function* llmAgent({
+export async function* llmOnlyAnswer({
   messages,
   signal,
-}: AgentRequest): AsyncGenerator<AgentEvent> {
+}: AnswerRequest): AsyncGenerator<AnswerEvent> {
   for await (const text of streamChat(messages, signal)) {
     yield { event: 'delta', data: { section: 'general', text } }
   }

@@ -1,7 +1,7 @@
 import KoaRouter from '@koa/router'
 import { PassThrough } from 'stream'
 
-import { askAgent } from '../agentService'
+import { streamAnswer } from '../ragService'
 import { ChatMessage } from '../../common/types'
 
 const MAX_MESSAGE_LENGTH = 4000
@@ -31,7 +31,7 @@ export const routes = (router: KoaRouter) => {
   /**
    * POST /chat
    * Body: { messages: [{ role: 'user' | 'assistant', content: string }] }
-   * Response: text/event-stream with the agent's events (`sources`, `delta`,
+   * Response: text/event-stream with the answer events (`sources`, `delta`,
    * `citations`, `followups`, `done`), or `error` if something goes wrong.
    */
   router.post('/chat', async (ctx) => {
@@ -67,7 +67,7 @@ export const routes = (router: KoaRouter) => {
 
     void (async () => {
       try {
-        const events = askAgent({
+        const events = streamAnswer({
           userId: String(userId),
           messages,
           signal: abort.signal,
@@ -77,7 +77,7 @@ export const routes = (router: KoaRouter) => {
         }
       } catch (error) {
         if (!abort.signal.aborted) {
-          console.error('Agent error:', error)
+          console.error('Answer error:', error)
           stream.write(
             sseEvent('error', { message: 'Could not generate an answer' })
           )

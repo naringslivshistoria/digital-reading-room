@@ -1,8 +1,8 @@
-// The boundary between the chat and the agent (RAG). The agent looks up the
+// The boundary between the chat and the RAG. The RAG looks up the
 // student's access rights itself via RLS from userId, so none are passed here.
 import { ChatMessage } from '../../common/types'
 
-export interface AgentRequest {
+export interface AnswerRequest {
   userId: string // `sub` from the verified JWT, never from the request body
   messages: ChatMessage[]
   signal?: AbortSignal
@@ -22,7 +22,7 @@ export interface Source {
   snippet: string
 }
 
-export type AgentEvent =
+export type AnswerEvent =
   | { event: 'sources'; data: { sources: Source[] } }
   | { event: 'delta'; data: { section: 'sourced' | 'general'; text: string } }
   | { event: 'citations'; data: { valid: number[]; invalid: number[] } }

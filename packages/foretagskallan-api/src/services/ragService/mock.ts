@@ -1,10 +1,10 @@
-// Simple mock of the agent until the real RAG module exists. Gives the same
-// answer regardless of question and user; the real agent filters on the
+// Simple mock of the answer stream until the real RAG exists. Gives the same
+// answer regardless of question and user; the real RAG filters on the
 // student's access rights via RLS. All data here is made up.
 import { setTimeout as sleep } from 'timers/promises'
 
 import config from '../../common/config'
-import { AgentEvent, AgentRequest, Source } from './types'
+import { AnswerEvent, AnswerRequest, Source } from './types'
 
 const SOURCES: Source[] = [
   {
@@ -48,18 +48,18 @@ async function* streamWords(
   section: 'sourced' | 'general',
   text: string,
   signal?: AbortSignal
-): AsyncGenerator<AgentEvent> {
+): AsyncGenerator<AnswerEvent> {
   for (const word of text.split(/(?<=\s)/)) {
-    if (config.agent.mockDelayMs > 0) {
-      await sleep(config.agent.mockDelayMs, undefined, { signal })
+    if (config.rag.mockDelayMs > 0) {
+      await sleep(config.rag.mockDelayMs, undefined, { signal })
     }
     yield { event: 'delta', data: { section, text: word } }
   }
 }
 
-export async function* mockAgent({
+export async function* mockAnswer({
   signal,
-}: AgentRequest): AsyncGenerator<AgentEvent> {
+}: AnswerRequest): AsyncGenerator<AnswerEvent> {
   yield { event: 'sources', data: { sources: SOURCES } }
   yield* streamWords('sourced', SOURCED_TEXT, signal)
   yield* streamWords('general', GENERAL_TEXT, signal)

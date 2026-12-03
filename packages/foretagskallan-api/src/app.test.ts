@@ -6,12 +6,12 @@ import config from './common/config'
 import hash from './services/authService/hash'
 import * as userAdapter from './common/adapters/userAdapter'
 import * as userService from './services/userService'
-import * as agentService from './services/agentService'
-import * as llmClient from './services/agentService/llmClient'
+import * as ragService from './services/ragService'
+import * as llmClient from './services/ragService/llmClient'
 
 jest.mock('./common/adapters/userAdapter')
 jest.mock('./services/userService')
-jest.mock('./services/agentService/llmClient')
+jest.mock('./services/ragService/llmClient')
 
 const adapter = jest.mocked(userAdapter)
 const users = jest.mocked(userService)
@@ -22,7 +22,7 @@ const cookieFor = (username: string) =>
   `${config.auth.cookieName}=${jwt.sign({ sub: 1, username }, config.auth.secret)}`
 
 beforeAll(() => {
-  config.agent.mockDelayMs = 0
+  config.rag.mockDelayMs = 0
 })
 
 afterEach(() => {
@@ -179,7 +179,7 @@ describe('POST /chat', () => {
     expect(res.status).toBe(400)
   })
 
-  it('streams the mock agent answer with sources as server-sent events', async () => {
+  it('streams the mock answer with sources as server-sent events', async () => {
     const res = await request(server)
       .post('/chat')
       .set('Cookie', cookieFor('elev@skola.se'))
@@ -202,9 +202,9 @@ describe('POST /chat', () => {
     expect(res.text).toContain('"section":"general"')
   })
 
-  it('passes the user id from the verified token to the agent, never from the body', async () => {
+  it('passes the user id from the verified token to the answer stream, never from the body', async () => {
     const ask = jest
-      .spyOn(agentService, 'askAgent')
+      .spyOn(ragService, 'streamAnswer')
       .mockImplementation(async function* () {
         yield { event: 'done', data: { finishReason: 'stop' } }
       })
@@ -221,12 +221,12 @@ describe('POST /chat', () => {
     })
   })
 
-  describe('in llm mode', () => {
+  describe('in llm-only mode', () => {
     beforeEach(() => {
-      config.agent.mode = 'llm'
+      config.rag.mode = 'llm-only'
     })
     afterEach(() => {
-      config.agent.mode = 'mock'
+      config.rag.mode = 'mock'
     })
 
     it('streams the LLM answer without sources', async () => {

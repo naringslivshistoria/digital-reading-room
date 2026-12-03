@@ -26,8 +26,8 @@ export interface Config {
     model: string
     systemPrompt: string
   }
-  agent: {
-    mode: 'mock' | 'llm'
+  rag: {
+    mode: 'mock' | 'llm-only'
     mockDelayMs: number
   }
 }
@@ -60,8 +60,8 @@ const config = configPackage({
       systemPrompt:
         'Du är Företagskällan, en assistent som hjälper elever att utforska svensk näringslivshistoria. Svara på svenska.',
     },
-    agent: {
-      // mock = made-up answer with sources, llm = the LLM directly without sources
+    rag: {
+      // mock = made-up answer with sources, llm-only = the LLM directly without sources
       mode: 'mock',
       mockDelayMs: 40, // pause between words in the mock, so the streaming is visible
     },
@@ -74,5 +74,5 @@ export default {
   postgres: config.get('postgres'),
   auth: config.get('auth'),
   llm: config.get('llm'),
-  agent: config.get('agent'),
+  rag: config.get('rag'),
 } as Config
