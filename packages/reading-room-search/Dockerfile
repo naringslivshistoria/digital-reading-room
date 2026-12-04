@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Install pnpm
 RUN corepack enable && corepack prepare pnpm@10.17.0 --activate
-RUN pnpm install
+RUN pnpm install --frozen-lockfile
 
 FROM node:18.14.1-alpine AS runner
 
