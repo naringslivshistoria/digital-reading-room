@@ -58,7 +58,24 @@ const delay = async (time: number) => {
   return new Promise((resolve) => setTimeout(resolve, time))
 }
 
-const getAttachment = async (documentId: string) => {
+const isAdapterAvailable = async () => {
+  try {
+    await axios.get(`${config.comprimaUrl}/healthz`, { timeout: 60000 })
+    return true
+  } catch (error) {
+    const reason = axios.isAxiosError(error) ? error.message : String(error)
+    log.error(`Comprima adapter not available: ${reason}`)
+    return false
+  }
+}
+
+// Set when the adapter stops answering, so the rest of the batch is left for a later attempt.
+let adapterUnavailable = false
+
+// Comprima handles few requests at a time, so attachments are fetched one by one while OCR runs in parallel.
+let attachmentQueue: Promise<unknown> = Promise.resolve()
+
+const fetchAttachment = async (documentId: string) => {
   const url = `${config.comprimaUrl}/document/${documentId}/attachment`
   const response = await axios({
     method: 'get',
@@ -66,6 +83,25 @@ const getAttachment = async (documentId: string) => {
     responseType: 'arraybuffer',
   })
   return response
+}
+
+const getAttachment = (documentId: string) => {
+  const attachment = attachmentQueue.then(async () => {
+    if (adapterUnavailable) {
+      throw new Error('Comprima adapter not available')
+    }
+
+    try {
+      return await fetchAttachment(documentId)
+    } catch (error) {
+      adapterUnavailable = !(await isAdapterAvailable())
+      throw error
+    }
+  })
+
+  attachmentQueue = attachment.catch(() => undefined)
+
+  return attachment
 }
 
 const callOcrApi = async (
@@ -166,17 +202,6 @@ const isOcrApiAvailable = async () => {
   }
 }
 
-const isAdapterAvailable = async () => {
-  try {
-    await axios.get(`${config.comprimaUrl}/healthz`, { timeout: 60000 })
-    return true
-  } catch (error) {
-    const reason = axios.isAxiosError(error) ? error.message : String(error)
-    log.error(`Comprima adapter not available: ${reason}`)
-    return false
-  }
-}
-
 const processDocument = async (documentId: string) => {
   let attachmentRetrieved = false
 
@@ -204,7 +229,7 @@ const processDocument = async (documentId: string) => {
     log.error('OCR failed', error as object)
 
     // The document is not the problem when the adapter is down, so leave it for a later attempt.
-    if (!attachmentRetrieved && !(await isAdapterAvailable())) {
+    if (!attachmentRetrieved && adapterUnavailable) {
       return null
     }
 
@@ -218,6 +243,15 @@ export const ocrNext = async () => {
     log.error('OCR API not available, stopping')
     return null
   }
+
+  // Sending more requests to a Comprima that is not answering keeps it from recovering.
+  if (!(await isAdapterAvailable())) {
+    log.error('Comprima adapter not available, waiting five minutes')
+    await delay(5 * 60 * 1000)
+    return 0
+  }
+
+  adapterUnavailable = false
 
   const next = await client.search({
     index: config.elasticSearch.indexName,
@@ -279,12 +313,7 @@ export const ocrNext = async () => {
     return processDocument(document._id as string)
   })
 
-  const results = await Promise.all(ocrTasks)
-
-  if (results.includes(null)) {
-    log.error('Comprima adapter not available, waiting a minute')
-    await delay(60 * 1000)
-  }
+  await Promise.all(ocrTasks)
 
   log.info('Batch done')
 
