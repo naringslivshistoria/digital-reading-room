@@ -267,4 +267,36 @@ describe('POST /chat', () => {
       expect(res.text).not.toContain('event: done')
     })
   })
+
+  describe('in rag mode', () => {
+    beforeEach(() => {
+      config.rag.mode = 'rag'
+    })
+    afterEach(() => {
+      config.rag.mode = 'mock'
+    })
+
+    it('sends an error event because the RAG is not built yet', async () => {
+      const logError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined)
+
+      const res = await request(server)
+        .post('/chat')
+        .set('Cookie', cookieFor('elev@skola.se'))
+        .send(body)
+
+      expect(res.status).toBe(200)
+      expect(res.text).toContain('event: error')
+      expect(res.text).not.toContain('event: sources')
+      expect(res.text).not.toContain('event: delta')
+      expect(res.text).not.toContain('event: done')
+      expect(logError).toHaveBeenCalledWith(
+        'Answer error:',
+        expect.objectContaining({
+          message: expect.stringMatching(/not built yet/),
+        })
+      )
+    })
+  })
 })

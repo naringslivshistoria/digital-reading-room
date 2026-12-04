@@ -1,5 +1,8 @@
 import configPackage from '@iteam/config'
 
+export const RAG_MODES = ['mock', 'llm-only', 'rag'] as const
+export type RagMode = (typeof RAG_MODES)[number]
+
 interface Postgres {
   host: string
   user: string
@@ -27,7 +30,7 @@ export interface Config {
     systemPrompt: string
   }
   rag: {
-    mode: 'mock' | 'llm-only'
+    mode: RagMode
     mockDelayMs: number
   }
 }
@@ -61,12 +64,20 @@ const config = configPackage({
         'Du är Företagskällan, en assistent som hjälper elever att utforska svensk näringslivshistoria. Svara på svenska.',
     },
     rag: {
-      // mock = made-up answer with sources, llm-only = the LLM directly without sources
+      // mock = made-up answer with sources, llm-only = the LLM directly without sources,
+      // rag = the real pipeline (not built yet; errors until retrieval exists)
       mode: 'mock',
       mockDelayMs: 40, // pause between words in the mock, so the streaming is visible
     },
   },
 })
+
+const ragMode = (config.get('rag') as { mode: string }).mode
+if (!(RAG_MODES as readonly string[]).includes(ragMode)) {
+  throw new Error(
+    `Invalid RAG__MODE "${ragMode}": must be one of ${RAG_MODES.join(', ')}`
+  )
+}
 
 export default {
   port: config.get('port'),

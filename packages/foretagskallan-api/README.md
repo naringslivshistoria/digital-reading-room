@@ -2,7 +2,7 @@
 
 Backend for Företagskällan, an AI chat where students explore CFN's archives.
 
-Contains login against the reading room's user database and a chat endpoint that streams answers from the RAG. For now the answer is a mock with made-up sources; the real RAG is built in `src/services/ragService/`.
+Contains login against the reading room's user database and a chat endpoint that streams answers from the RAG. By default the answer is a mock with made-up sources; `RAG__MODE` switches to the LLM directly or the real RAG, which is built in `src/services/ragService/` and not done yet.
 
 ## Running locally
 
@@ -26,7 +26,7 @@ Configuration is set via environment variables (`@iteam/config`, double undersco
 | `LLM__BASE_URL` | OpenAI-compatible API (Azure OpenAI v1, Berget, vLLM) | `http://localhost:8000/v1` |
 | `LLM__API_KEY` | API key | – |
 | `LLM__MODEL` | Model name/deployment | – |
-| `RAG__MODE` | `mock` (made-up answer with sources) or `llm-only` (the LLM directly, without sources) | `mock` |
+| `RAG__MODE` | `mock` (made-up answer with sources), `llm-only` (the LLM directly, without sources) or `rag` (the real pipeline; not built yet, so `/chat` answers with an `error` event). Any other value stops the server at startup | `mock` |
 | `RAG__MOCK_DELAY_MS` | Pause between words in the mock | `40` |
 
 ## API
