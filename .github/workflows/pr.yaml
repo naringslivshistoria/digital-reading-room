@@ -28,7 +28,7 @@ jobs:
           node-version: "18"
 
       - name: Install pnpm
-        run: corepack enable && corepack prepare pnpm@10.17.0 --activate
+        run: npm install -g pnpm@10.17.0
 
       - name: Install dependencies
         working-directory: ./packages/${{ matrix.context }}
