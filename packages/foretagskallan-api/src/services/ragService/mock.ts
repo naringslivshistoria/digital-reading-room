@@ -1,6 +1,6 @@
 // Canned answer stream for the frontend and the tests. Gives the same
 // answer regardless of question and user; the real RAG filters on the
-// student's access rights via RLS. All data here is made up.
+// grants passed in with the request, via RLS. All data here is made up.
 import { setTimeout as sleep } from 'timers/promises'
 
 import config from '../../common/config'

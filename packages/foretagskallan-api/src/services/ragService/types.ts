@@ -1,9 +1,11 @@
-// The boundary between the chat and the RAG. The RAG looks up the
-// student's access rights itself via RLS from userId, so none are passed here.
+// The boundary between the chat and the RAG. Access is decided by the
+// student's grants, never by userId. The chat will pass the grants from the
+// student's `users` row in a `grants` field (not added yet), and the RAG sets
+// them in its own database for each request, where RLS filters the passages.
 import { ChatMessage } from '../../common/types'
 
 export interface AnswerRequest {
-  userId: string // `sub` from the verified JWT, never from the request body
+  userId: string // `sub` from the verified JWT, never from the request body. For the usage log only, never for access.
   messages: ChatMessage[]
   signal?: AbortSignal
 }

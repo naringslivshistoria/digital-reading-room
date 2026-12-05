@@ -50,7 +50,9 @@ curl -N -b jar -H 'Content-Type: application/json' \
 
 ## The RAG and the `/chat` events
 
-`/chat` calls `streamAnswer({ userId, messages, signal })` in `src/services/ragService`. `userId` is `sub` from the verified JWT; the RAG looks up the student's access rights itself (RLS), so no access rights are passed and nothing in the request body decides what the student may see.
+`/chat` calls `streamAnswer({ userId, messages, signal })` in `src/services/ragService`. `userId` is `sub` from the verified JWT. The RAG will use it only for the usage log, never for access.
+
+What a student may see is decided by their grants (`depositors`, `archiveInitiators`, `series`, `volumes`) from their row in `users`. The chat will pass them to the RAG with each request (not added yet). The RAG sets them in its own database for that request, and row-level security there filters the passages. Nothing in the request body decides what the student may see.
 
 The answer events are forwarded as SSE. The source fields follow the reading room's ES documents:
 
@@ -78,7 +80,7 @@ If something fails after the stream has started, `event: error` with `{ "message
 
 ## Platform access
 
-A user only gets in if they have the row `foretagskallan` in the `user_platforms` table. It is set in backoffice. The table is created by a migration in `reading-room-search`. The check is made both at login and on every request, so revoked access takes effect at once (with a 60-second cache).
+A user only gets in if they have the row `foretagskallan` in the `user_platforms` table. Nothing writes that row yet, and backoffice has no screen for it, so for now it must be added by hand (test students included). The table is created by a migration in `reading-room-search`. The check is made both at login and on every request, so revoked access takes effect at once (with a 60-second cache).
 
 ## Code shared with reading-room-search
 
