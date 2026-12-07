@@ -29,7 +29,13 @@ authRoutes(publicRouter)
 app.use(publicRouter.routes())
 app.use(publicRouter.allowedMethods())
 
-app.use(jwt({ secret: config.auth.secret, cookie: config.auth.cookieName }))
+app.use(
+  jwt({
+    secret: config.auth.secret,
+    cookie: config.auth.cookieName,
+    algorithms: ['HS256'],
+  })
+)
 app.use(populateUserState)
 
 const privateRouter = new KoaRouter()

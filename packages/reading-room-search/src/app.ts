@@ -24,7 +24,13 @@ const publicRouter = new KoaRouter()
 authRoutes(publicRouter)
 app.use(publicRouter.routes())
 
-app.use(jwt({ secret: config.auth.secret, cookie: 'readingroom' }))
+app.use(
+  jwt({
+    secret: config.auth.secret,
+    cookie: 'readingroom',
+    algorithms: ['HS256'],
+  })
+)
 
 app.use(populateUserState)
 

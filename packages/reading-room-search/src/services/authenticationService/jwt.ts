@@ -133,7 +133,9 @@ export const createVerificationToken = async (email: string) => {
 
 export const verifyVerificationToken = async (token: string) => {
   try {
-    const decoded = jwt.verify(token, config.auth.secret) as jwt.JwtPayload
+    const decoded = jwt.verify(token, config.auth.secret, {
+      algorithms: ['HS256'],
+    }) as jwt.JwtPayload
 
     if (decoded.purpose !== 'email_verification') {
       throw new Error('Invalid token purpose')
