@@ -35,7 +35,9 @@ export interface Config {
   }
 }
 
-const DEV_SECRET = 'dev-secret-change-me'
+const DEV_SECRET =
+  'Kungen, Drottningen, Kronprinsessan och Prins Daniel höll i dag ett videomöte med Kungl. Vetenskapsakademien.'
+const DEV_ENVS = ['development', 'test']
 
 const config = configPackage({
   file: `${__dirname}/../../config.json`,
@@ -82,8 +84,12 @@ if (!(RAG_MODES as readonly string[]).includes(ragMode)) {
 }
 
 const secret = (config.get('auth') as { secret: string }).secret
-if (process.env.NODE_ENV === 'production' && secret === DEV_SECRET) {
-  throw new Error('AUTH__SECRET must be set in production')
+// Deployments may set any NODE_ENV (the other services use "ci"), so only
+// the known local environments may run with the committed default.
+if (secret === DEV_SECRET && !DEV_ENVS.includes(process.env.NODE_ENV ?? '')) {
+  throw new Error(
+    `AUTH__SECRET must be set when NODE_ENV is not ${DEV_ENVS.join(' or ')}`
+  )
 }
 
 export default {

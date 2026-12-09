@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc",
     "start": "node ./build/index.js",
-    "dev": "tsx watch ./src/index.ts",
+    "dev": "NODE_ENV=development tsx watch ./src/index.ts",
     "test": "jest --silent=false",
     "test:watch": "jest --watch",
     "typecheck": "tsc --noEmit",

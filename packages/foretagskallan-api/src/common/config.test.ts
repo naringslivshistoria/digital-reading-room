@@ -35,16 +35,19 @@ describe('config', () => {
     expect(loadConfig({ RAG__MODE: 'rag' }).rag.mode).toBe('rag')
   })
 
-  it('stops at load in production when AUTH__SECRET is not set', () => {
-    expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(
-      'AUTH__SECRET must be set in production'
+  it('stops at load when AUTH__SECRET is not set outside development and test', () => {
+    expect(() => loadConfig({ NODE_ENV: 'ci' })).toThrow(
+      'AUTH__SECRET must be set when NODE_ENV is not development or test'
     )
   })
 
-  it('loads in production when AUTH__SECRET is set', () => {
+  it('loads the development default when NODE_ENV is development', () => {
+    expect(() => loadConfig({ NODE_ENV: 'development' })).not.toThrow()
+  })
+
+  it('loads when AUTH__SECRET is set outside development and test', () => {
     expect(
-      loadConfig({ NODE_ENV: 'production', AUTH__SECRET: 'real-secret' }).auth
-        .secret
+      loadConfig({ NODE_ENV: 'ci', AUTH__SECRET: 'real-secret' }).auth.secret
     ).toBe('real-secret')
   })
 })
