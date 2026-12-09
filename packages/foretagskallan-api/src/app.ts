@@ -11,6 +11,8 @@ import { routes as authRoutes } from './services/authService'
 import { routes as chatRoutes } from './services/chatService'
 
 const app = new Koa()
+// Behind the ingress (TLS terminated there): trust X-Forwarded-Proto so secure cookies can be set
+app.proxy = true
 
 app.use(cors({ origin: config.corsOrigin, credentials: true }))
 app.use(bodyParser())
