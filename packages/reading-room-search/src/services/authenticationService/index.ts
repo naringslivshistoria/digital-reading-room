@@ -132,12 +132,11 @@ export const routes = (router: KoaRouter) => {
 
     const email = (ctx.request.body.email as string).toLowerCase()
     const token = await createResetToken(email)
-    const referer = ctx.query.referer ?? ctx.headers['referer']
 
     let subject = 'Nollställ ditt lösenord'
     let body =
       `En begäran om att nollställa lösenordet för kontot ${email} i den Digitala läsesalen har mottagits.\n\n` +
-      `Nollställ ditt lösenord här: ${referer}/nollstall?email=${encodeURIComponent(
+      `Nollställ ditt lösenord här: ${config.createAccount.resetPasswordUrl}?email=${encodeURIComponent(
         email
       )}&token=${token}\n\n` +
       `Om du inte har begärt att ditt lösenord ska återställas kan du bortse från detta mail. Lämna aldrig ut länken till någon annan.\n\n` +
@@ -147,7 +146,7 @@ export const routes = (router: KoaRouter) => {
     let htmlBody =
       `<html><body>` +
       `<p>En begäran om att nollställa lösenordet för kontot ${email} i den Digitala läsesalen har mottagits.</p>` +
-      `<p><a href="${referer}/nollstall?email=${encodeURIComponent(
+      `<p><a href="${config.createAccount.resetPasswordUrl}?email=${encodeURIComponent(
         email
       )}&token=${token}" target="_blank">Nollställ ditt lösenord här</a></p>` +
       `<p>Om du inte har begärt att ditt lösenord ska återställas kan du bortse från detta mail. Lämna aldrig ut länken till någon annan.</p>` +
@@ -158,7 +157,7 @@ export const routes = (router: KoaRouter) => {
     if (ctx.query.new) {
       subject = 'Välkommen till den Digitala läsesalen'
       body =
-        `Kontot ${email} har skapats för dig i den Digitala läsesalen.\n\nAnvänd denna länk för att välja ett lösenord: ${referer}/nollstall?email=${encodeURIComponent(
+        `Kontot ${email} har skapats för dig i den Digitala läsesalen.\n\nAnvänd denna länk för att välja ett lösenord: ${config.createAccount.resetPasswordUrl}?email=${encodeURIComponent(
           email
         )}&token=${token}\n\n` +
         `Centrum för Näringslivshistoria\n` +
@@ -167,7 +166,7 @@ export const routes = (router: KoaRouter) => {
       htmlBody =
         `<html><body>` +
         `<p>Kontot ${email} har skapats för dig i den Digitala läsesalen.</p>` +
-        `<p><a href="${referer}/nollstall?email=${encodeURIComponent(
+        `<p><a href="${config.createAccount.resetPasswordUrl}?email=${encodeURIComponent(
           email
         )}&token=${token}" target="_blank">Klicka här för att välja ett lösenord</a></p>` +
         `<p>Centrum för Näringslivshistoria<br/>` +
@@ -178,7 +177,7 @@ export const routes = (router: KoaRouter) => {
     await sendEmail(email, subject, body, htmlBody)
 
     ctx.body = {
-      token: token,
+      message: 'Password reset link has been sent',
     }
   })
 

@@ -257,4 +257,216 @@ describe('authenticationService', () => {
       verifyTokenSpy.mockRestore()
     })
   })
+
+  describe('POST /auth/send-reset-password-link', () => {
+    const token = 'reset-token-abc123'
+    const expectedLink = `https://reset?email=foo%40example.com&token=${token}`
+
+    it('returnerar inte återställningstoken i svaret', async () => {
+      const createResetTokenSpy = jest
+        .spyOn(jwt, 'createResetToken')
+        .mockResolvedValue(token)
+      const sendMailSpy = jest
+        .spyOn(smtpAdapter, 'sendEmail')
+        .mockResolvedValue()
+
+      const res = await request(app.callback())
+        .post('/auth/send-reset-password-link')
+        .send({ email: 'Foo@Example.com' })
+
+      expect(res.status).toBe(200)
+      expect(res.text).not.toContain(token)
+
+      createResetTokenSpy.mockRestore()
+      sendMailSpy.mockRestore()
+    })
+
+    it('bygger länken från resetPasswordUrl och ignorerar referer', async () => {
+      const createResetTokenSpy = jest
+        .spyOn(jwt, 'createResetToken')
+        .mockResolvedValue(token)
+      const sendMailSpy = jest
+        .spyOn(smtpAdapter, 'sendEmail')
+        .mockResolvedValue()
+      sendMailSpy.mockClear()
+
+      const res = await request(app.callback())
+        .post('/auth/send-reset-password-link')
+        .query({ referer: 'https://evil.example' })
+        .set('Referer', 'https://evil.example')
+        .send({ email: 'Foo@Example.com' })
+
+      expect(res.status).toBe(200)
+      expect(sendMailSpy).toHaveBeenCalledTimes(1)
+      const [, , body, htmlBody] = sendMailSpy.mock.calls[0]
+      expect(body).toContain(expectedLink)
+      expect(body).not.toContain('evil.example')
+      expect(htmlBody).toContain(expectedLink)
+      expect(htmlBody).not.toContain('evil.example')
+
+      createResetTokenSpy.mockRestore()
+      sendMailSpy.mockRestore()
+    })
+
+    it('bygger välkomstlänken från resetPasswordUrl och ignorerar referer', async () => {
+      const createResetTokenSpy = jest
+        .spyOn(jwt, 'createResetToken')
+        .mockResolvedValue(token)
+      const sendMailSpy = jest
+        .spyOn(smtpAdapter, 'sendEmail')
+        .mockResolvedValue()
+      sendMailSpy.mockClear()
+
+      const res = await request(app.callback())
+        .post('/auth/send-reset-password-link')
+        .query({ new: 'true', referer: 'https://evil.example' })
+        .set('Referer', 'https://evil.example')
+        .send({ email: 'Foo@Example.com' })
+
+      expect(res.status).toBe(200)
+      expect(sendMailSpy).toHaveBeenCalledTimes(1)
+      const [, subject, body, htmlBody] = sendMailSpy.mock.calls[0]
+      expect(subject).toBe('Välkommen till den Digitala läsesalen')
+      expect(body).toContain(expectedLink)
+      expect(body).not.toContain('evil.example')
+      expect(htmlBody).toContain(expectedLink)
+      expect(htmlBody).not.toContain('evil.example')
+
+      createResetTokenSpy.mockRestore()
+      sendMailSpy.mockRestore()
+    })
+
+    it('sparar återställningstoken innan svaret skickas', async () => {
+      let tokenSaved = false
+      const getUserSpy = jest.spyOn(userAdapter, 'getUser').mockResolvedValue({
+        id: 1,
+        username: 'foo@example.com',
+      })
+      const updateResetTokenSpy = jest
+        .spyOn(userAdapter, 'updateResetToken')
+        .mockImplementation(
+          () =>
+            new Promise((resolve) =>
+              setTimeout(() => {
+                tokenSaved = true
+                resolve()
+              }, 50)
+            )
+        )
+      const sendMailSpy = jest
+        .spyOn(smtpAdapter, 'sendEmail')
+        .mockResolvedValue()
+
+      const res = await request(app.callback())
+        .post('/auth/send-reset-password-link')
+        .send({ email: 'Foo@Example.com' })
+
+      expect(res.status).toBe(200)
+      expect(tokenSaved).toBe(true)
+
+      getUserSpy.mockRestore()
+      updateResetTokenSpy.mockRestore()
+      sendMailSpy.mockRestore()
+    })
+  })
+
+  describe('POST /auth/reset-password', () => {
+    it('avvisar en utgången återställningstoken', async () => {
+      jest
+        .spyOn(hash, 'createSaltAndHash')
+        .mockResolvedValue({ password: 'hash', salt: 'salt' })
+      const getUserSpy = jest.spyOn(userAdapter, 'getUser').mockResolvedValue({
+        id: 1,
+        username: 'foo@example.com',
+        reset_token: 'reset-token-abc123',
+        reset_token_expires: new Date(Date.now() - 24 * 60 * 60 * 1000),
+      })
+      const updatePasswordSpy = jest
+        .spyOn(userAdapter, 'updatePassword')
+        .mockResolvedValue()
+      updatePasswordSpy.mockClear()
+
+      const res = await request(app.callback())
+        .post('/auth/reset-password')
+        .send({
+          email: 'foo@example.com',
+          token: 'reset-token-abc123',
+          password: 'newPassword123',
+        })
+
+      expect(res.status).toBe(400)
+      expect(updatePasswordSpy).not.toHaveBeenCalled()
+
+      getUserSpy.mockRestore()
+      updatePasswordSpy.mockRestore()
+    })
+
+    it('sätter lösenordet med en giltig återställningstoken', async () => {
+      jest
+        .spyOn(hash, 'createSaltAndHash')
+        .mockResolvedValue({ password: 'hash', salt: 'salt' })
+      const getUserSpy = jest.spyOn(userAdapter, 'getUser').mockResolvedValue({
+        id: 1,
+        username: 'foo@example.com',
+        reset_token: 'reset-token-abc123',
+        reset_token_expires: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      })
+      const updatePasswordSpy = jest
+        .spyOn(userAdapter, 'updatePassword')
+        .mockResolvedValue()
+      updatePasswordSpy.mockClear()
+
+      const res = await request(app.callback())
+        .post('/auth/reset-password')
+        .send({
+          email: 'foo@example.com',
+          token: 'reset-token-abc123',
+          password: 'newPassword123',
+        })
+
+      expect(res.status).toBe(200)
+      expect(updatePasswordSpy).toHaveBeenCalled()
+
+      getUserSpy.mockRestore()
+      updatePasswordSpy.mockRestore()
+    })
+
+    it('sparar lösenordet innan svaret skickas', async () => {
+      let passwordSaved = false
+      jest
+        .spyOn(hash, 'createSaltAndHash')
+        .mockResolvedValue({ password: 'hash', salt: 'salt' })
+      const getUserSpy = jest.spyOn(userAdapter, 'getUser').mockResolvedValue({
+        id: 1,
+        username: 'foo@example.com',
+        reset_token: 'reset-token-abc123',
+        reset_token_expires: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      })
+      const updatePasswordSpy = jest
+        .spyOn(userAdapter, 'updatePassword')
+        .mockImplementation(
+          () =>
+            new Promise((resolve) =>
+              setTimeout(() => {
+                passwordSaved = true
+                resolve()
+              }, 50)
+            )
+        )
+
+      const res = await request(app.callback())
+        .post('/auth/reset-password')
+        .send({
+          email: 'foo@example.com',
+          token: 'reset-token-abc123',
+          password: 'newPassword123',
+        })
+
+      expect(res.status).toBe(200)
+      expect(passwordSaved).toBe(true)
+
+      getUserSpy.mockRestore()
+      updatePasswordSpy.mockRestore()
+    })
+  })
 })

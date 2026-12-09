@@ -72,7 +72,7 @@ export const createResetToken = async (email: string) => {
 
   const token = crypto.randomBytes(32).toString('hex')
 
-  updateResetToken(user, token)
+  await updateResetToken(user, token)
 
   return token
 }
@@ -93,7 +93,7 @@ export const setPassword = async (
     throw new Error('No password reset token')
   }
 
-  if (user['reset_token_epires'] && Date.now() > user['reset_token_expires']) {
+  if (user['reset_token_expires'] && Date.now() > user['reset_token_expires']) {
     throw new Error('Password reset token has expired')
   }
 
@@ -101,7 +101,7 @@ export const setPassword = async (
     throw new Error('Invalid reset token')
   }
 
-  updatePassword(user, salt, hash)
+  await updatePassword(user, salt, hash)
 }
 
 export const createVerificationToken = async (email: string) => {
