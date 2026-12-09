@@ -20,7 +20,7 @@ Configuration is set via environment variables (`@iteam/config`, double undersco
 | `PORT` | Port | `4010` |
 | `CORS_ORIGIN` | The frontend's origin | `http://localhost:5173` |
 | `POSTGRES__HOST`, `__PORT`, `__USER`, `__PASSWORD`, `__DATABASE` | The reading room's database | `127.0.0.1:5433/readingroom` |
-| `AUTH__SECRET` | JWT secret | development only |
+| `AUTH__SECRET` | JWT secret. Required when `NODE_ENV=production` (set in the Docker image): the server will not start with the development default | development only |
 | `AUTH__COOKIE_DOMAIN` | Cookie domain | `localhost` |
 | `AUTH__COOKIE_SECURE` | `true` behind HTTPS | `false` |
 | `LLM__BASE_URL` | OpenAI-compatible API (Azure OpenAI v1, Berget, vLLM) | `http://localhost:8000/v1` |

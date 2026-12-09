@@ -35,6 +35,8 @@ export interface Config {
   }
 }
 
+const DEV_SECRET = 'dev-secret-change-me'
+
 const config = configPackage({
   file: `${__dirname}/../../config.json`,
   defaults: {
@@ -48,7 +50,7 @@ const config = configPackage({
       port: 5433,
     },
     auth: {
-      secret: 'dev-secret-change-me',
+      secret: DEV_SECRET,
       expiresIn: 10800, // seconds
       maxFailedLoginAttempts: 3,
       cookieName: 'foretagskallan',
@@ -77,6 +79,11 @@ if (!(RAG_MODES as readonly string[]).includes(ragMode)) {
   throw new Error(
     `Invalid RAG__MODE "${ragMode}": must be one of ${RAG_MODES.join(', ')}`
   )
+}
+
+const secret = (config.get('auth') as { secret: string }).secret
+if (process.env.NODE_ENV === 'production' && secret === DEV_SECRET) {
+  throw new Error('AUTH__SECRET must be set in production')
 }
 
 export default {
