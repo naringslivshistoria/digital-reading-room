@@ -1,0 +1,40 @@
+{
+  "name": "foretagskallan-db",
+  "version": "1.0.0",
+  "description": "Database setup, migrations and catalogue check for Företagskällan",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "db:setup": "tsx src/cli/setup.ts",
+    "db:migrate": "tsx src/cli/migrate.ts",
+    "db:check": "tsx src/cli/check.ts",
+    "db:local": "tsx src/cli/local.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "format": "prettier --write src tests migrations jest.config.js eslint.config.mjs package.json tsconfig.json .prettierrc"
+  },
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "knex": "^3.3.0",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.20.4",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.11.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^17.13.0",
+    "jest": "^30.5.2",
+    "prettier": "^3.10.1",
+    "ts-jest": "^29.4.14",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.71.0"
+  }
+}
