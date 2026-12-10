@@ -11,12 +11,14 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
         context:
           - comprima-adapter
           - comprima-crawler
           - reading-room-frontend
           - reading-room-search
+          - foretagskallan-api
 
     steps:
       - name: 🛎️ Checkout
@@ -25,7 +27,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "18"
+          node-version-file: "./packages/${{ matrix.context }}/.nvmrc"
 
       - name: Install pnpm
         run: npm install -g pnpm@10.17.0
@@ -33,11 +35,6 @@ jobs:
       - name: Install dependencies
         working-directory: ./packages/${{ matrix.context }}
         run: pnpm install --frozen-lockfile
-
-      - name: 🔧 Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 18
 
       - name: 🔎 Lint ${{ matrix.context }}
         run: |
