@@ -41,13 +41,31 @@ const ocrResponse = {
   },
 }
 
-const adapterIs = (available: boolean) => {
+// Answers the adapter's health check with each given value in turn, then keeps the last one.
+const adapterIs = (...available: boolean[]) => {
+  let checks = 0
+
   mockedAxios.get.mockImplementation(async (url: string) => {
-    if (url === 'http://adapter/healthz' && !available) {
-      throw new Error('Request failed with status code 500')
+    if (url === 'http://adapter/healthz') {
+      const answer = available[Math.min(checks++, available.length - 1)]
+
+      if (!answer) {
+        throw new Error('Request failed with status code 500')
+      }
     }
 
     return { data: {} }
+  })
+}
+
+const attachment = {
+  data: Buffer.from('file'),
+  headers: { 'content-type': 'image/jpeg' },
+}
+
+const queued = (...ids: string[]) => {
+  mockSearch.mockResolvedValue({
+    hits: { hits: ids.map((id) => ({ _id: id })) },
   })
 }
 
@@ -69,12 +87,9 @@ describe('ocrService', () => {
           return 0 as unknown as NodeJS.Timeout
         })
 
-      mockSearch.mockResolvedValue({ hits: { hits: [{ _id: '1' }] } })
+      queued('1')
       mockUpdate.mockResolvedValue({})
-      mockedAxios.mockResolvedValue({
-        data: Buffer.from('file'),
-        headers: { 'content-type': 'image/jpeg' },
-      })
+      mockedAxios.mockResolvedValue(attachment)
       mockedAxios.post.mockResolvedValue(ocrResponse)
       adapterIs(true)
     })
@@ -90,35 +105,89 @@ describe('ocrService', () => {
       expect(savedStatuses()).toEqual(['success'])
     })
 
+    it('fetches attachments one at a time while OCR runs in parallel', async () => {
+      queued('1', '2', '3')
+
+      let fetching = 0
+      let mostFetching = 0
+      let recognizing = 0
+      let mostRecognizing = 0
+      const tick = () => new Promise((resolve) => setImmediate(resolve))
+
+      mockedAxios.mockImplementation(async () => {
+        mostFetching = Math.max(mostFetching, ++fetching)
+        await tick()
+        fetching--
+
+        return attachment
+      })
+      mockedAxios.post.mockImplementation(async () => {
+        mostRecognizing = Math.max(mostRecognizing, ++recognizing)
+        // Stays busy until every attachment has been fetched.
+        while (mockedAxios.mock.calls.length < 3) {
+          await tick()
+        }
+        await tick()
+        recognizing--
+
+        return ocrResponse
+      })
+
+      await expect(ocrNext()).resolves.toBe(1)
+
+      expect(mostFetching).toBe(1)
+      expect(mostRecognizing).toBeGreaterThan(1)
+      expect(savedStatuses()).toEqual(['success', 'success', 'success'])
+    })
+
     it('marks the document as failed when OCR fails', async () => {
       mockedAxios.post.mockRejectedValue(new Error('OCR failed'))
 
       await expect(ocrNext()).resolves.toBe(1)
 
       expect(savedStatuses()).toEqual(['error'])
-      expect(mockedAxios.get).not.toHaveBeenCalledWith(
-        'http://adapter/healthz',
-        expect.anything()
-      )
     })
 
     it('marks the document as failed when only its attachment cannot be fetched', async () => {
-      mockedAxios.mockRejectedValue(new Error('Request failed'))
+      queued('1', '2')
+      mockedAxios.mockRejectedValueOnce(new Error('Request failed'))
 
       await expect(ocrNext()).resolves.toBe(1)
 
-      expect(savedStatuses()).toEqual(['error'])
+      expect(savedStatuses()).toEqual(['error', 'success'])
       expect(setTimeoutSpy).not.toHaveBeenCalled()
     })
 
-    it('leaves the document unmarked and waits when the adapter is not available', async () => {
-      mockedAxios.mockRejectedValue(new Error('Request failed'))
+    it('fetches nothing and waits when the adapter is not available', async () => {
       adapterIs(false)
+
+      await expect(ocrNext()).resolves.toBe(0)
+
+      expect(mockSearch).not.toHaveBeenCalled()
+      expect(mockedAxios).not.toHaveBeenCalled()
+      expect(mockUpdate).not.toHaveBeenCalled()
+      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 300000)
+    })
+
+    it('leaves the rest of the batch unmarked when the adapter stops answering', async () => {
+      queued('1', '2', '3')
+      mockedAxios.mockRejectedValue(new Error('Request failed'))
+      adapterIs(true, false)
 
       await expect(ocrNext()).resolves.toBe(1)
 
+      expect(mockedAxios).toHaveBeenCalledTimes(1)
       expect(mockUpdate).not.toHaveBeenCalled()
-      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 60000)
+    })
+
+    it('fetches again in the next batch when the adapter is back', async () => {
+      mockedAxios.mockRejectedValueOnce(new Error('Request failed'))
+      adapterIs(true, false, true)
+
+      await ocrNext()
+      await expect(ocrNext()).resolves.toBe(1)
+
+      expect(savedStatuses()).toEqual(['success'])
     })
   })
 })
