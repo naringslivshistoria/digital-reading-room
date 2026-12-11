@@ -256,7 +256,24 @@ The setup script will not do it: it never changes the password of a login that e
 Rotation is a manual step for a superuser:
 
 1. Choose a new password: printable ASCII, generated, for example with `openssl rand -hex 24`.
-2. Connect with `psql` as a superuser and run `\password foretagskallan_reader` (or the login you are rotating). psql asks for the password twice, computes the SCRAM verifier itself and sends only that. The clear password is in no SQL text, so it cannot reach the server log. Do not use `ALTER ROLE … PASSWORD '…'` with the clear password: a failed statement, or a server that logs every statement, writes it to the log.
+2. Connect with `psql` as a superuser. First turn off, for this session only, every setting that writes statements to the server log:
+
+   ```sql
+   SET log_statement = 'none';
+   SET log_min_error_statement = 'panic';
+   SET log_min_duration_statement = -1;
+   SET log_min_duration_sample = -1;
+   SET log_transaction_sample_rate = 0;
+   SET debug_print_parse = off;
+   SET debug_print_rewritten = off;
+   SET debug_print_plan = off;
+   ```
+
+   Then, in the same session, run `\password foretagskallan_reader` (or the login you are rotating). psql asks for the password twice, computes the SCRAM verifier itself and sends only the verifier, in an `ALTER USER … PASSWORD 'SCRAM-SHA-256$…'` statement.
+   - **Without the `SET` lines, that statement and its verifier reach the server log** whenever `log_statement` is `ddl` or `all`. A verifier is not the password, but it lets someone test password guesses offline.
+   - With them, neither the verifier nor the clear password reaches the log, whether the statement succeeds or fails. Checked on 2026-12-10 on the pinned image, with the server at `log_statement` `ddl` and `all` and `log_min_duration_statement = 0`.
+   - These are the settings the setup script turns off for its own password statements.
+   - Do not use `ALTER ROLE … PASSWORD '…'` with the clear password: a failed statement, or a server that logs statements, writes it to the log.
 3. Update the Kubernetes secret that holds the password, including the copy the setup script reads.
 4. Restart what uses it: the API for the reader, the indexer for the writer, the deploy step for the owner. Connections that are already open keep working until they close.
 
