@@ -3,6 +3,7 @@
  * explicit; nothing here reads a connection setting from the environment.
  */
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -285,12 +286,13 @@ export function cliEnvFor(
   }
 }
 
-export type CliScript = 'db:setup' | 'db:migrate' | 'db:check'
+export type CliScript = 'db:setup' | 'db:migrate' | 'db:check' | 'db:unlock'
 
 const CLI_FILES: Record<CliScript, string> = {
   'db:setup': 'setup.ts',
   'db:migrate': 'migrate.ts',
   'db:check': 'check.ts',
+  'db:unlock': 'unlock.ts',
 }
 
 export interface CliResult {
@@ -309,6 +311,8 @@ export interface RunCliOptions {
   via?: 'pnpm' | 'direct'
   /** Working directory; default the OS temp directory (outside the package). */
   cwd?: string
+  /** The package to run the command from; default this package. A copy from makePackageCopy. */
+  packageRoot?: string
 }
 
 /**
@@ -326,6 +330,7 @@ export function runCli(
     if (value === undefined) delete childEnv[name]
     else childEnv[name] = value
   }
+  const packageRoot = options.packageRoot ?? PACKAGE_ROOT
   let args: string[]
   if ((options.via ?? 'pnpm') === 'pnpm') {
     const pnpm = process.env.npm_execpath
@@ -334,11 +339,11 @@ export function runCli(
         'runCli needs pnpm: run the tests with "pnpm run test" (npm_execpath must point at pnpm)'
       )
     }
-    args = [pnpm, '--silent', '--dir', PACKAGE_ROOT, 'run', script]
+    args = [pnpm, '--silent', '--dir', packageRoot, 'run', script]
   } else {
     args = [
       require.resolve('tsx/cli'),
-      path.join(PACKAGE_ROOT, 'src', 'cli', CLI_FILES[script]),
+      path.join(packageRoot, 'src', 'cli', CLI_FILES[script]),
     ]
   }
   return new Promise((resolve, reject) => {
@@ -360,4 +365,131 @@ export function runCli(
       })
     )
   })
+}
+
+/** A copy of this package with probe migrations, made by makePackageCopy. */
+export interface PackageCopy {
+  /** The copy's root, for runCli's packageRoot. */
+  root: string
+  /** The copy's migrations folder: the package's migrations plus the probes. */
+  migrationsDirectory: string
+  /** Remove the copy. */
+  remove(): void
+}
+
+/**
+ * A copy of this package with extra migration files (spec fix 1, accepted default 5.4.6), so a
+ * test can run db:migrate with a probe migration while the package's own migrations folder stays
+ * as it is. The copy is a new directory under the OS temp directory, outside the package (proofs
+ * 16 and 17 scan the package root). src/, migrations/, package.json and tsconfig.json are real
+ * copies, so PACKAGE_ROOT and MIGRATIONS_DIRECTORY, which derive from __dirname, resolve to the
+ * copy; only node_modules is a link to this package's. `probes` maps a file name to its source.
+ * The caller removes the copy.
+ */
+export function makePackageCopy(
+  probes: Readonly<Record<string, string>>
+): PackageCopy {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'foretagskallan-db-copy-'))
+  for (const dir of ['src', 'migrations']) {
+    fs.cpSync(path.join(PACKAGE_ROOT, dir), path.join(root, dir), {
+      recursive: true,
+    })
+  }
+  for (const file of ['package.json', 'tsconfig.json']) {
+    fs.copyFileSync(path.join(PACKAGE_ROOT, file), path.join(root, file))
+  }
+  fs.symlinkSync(
+    path.join(PACKAGE_ROOT, 'node_modules'),
+    path.join(root, 'node_modules'),
+    'dir'
+  )
+  const migrationsDirectory = path.join(root, 'migrations')
+  for (const [name, source] of Object.entries(probes)) {
+    if (path.basename(name) !== name || !name.endsWith('.js')) {
+      throw new Error(`makePackageCopy: ${name} is not a plain .js file name`)
+    }
+    fs.writeFileSync(path.join(migrationsDirectory, name), source)
+  }
+  return {
+    root,
+    migrationsDirectory,
+    remove: () => fs.rmSync(root, { recursive: true, force: true }),
+  }
+}
+
+/** Polls pg_stat_activity for sessions of a login waiting on a lock, made by watchLockWaits. */
+export interface LockWaitWatcher {
+  /** Stop polling, end the connection, and return every pid seen waiting on a lock. */
+  stop(): Promise<number[]>
+}
+
+/**
+ * Start polling a server's pg_stat_activity every `intervalMs` on one superuser connection, for
+ * sessions of `login` with application_name foretagskallan-db (the package's connections) and
+ * wait_event_type 'Lock'. Start it before the command it watches, so a short wait is not missed.
+ */
+export async function watchLockWaits(
+  server: ServerInfo,
+  login: LoginKey,
+  intervalMs = 50
+): Promise<LockWaitWatcher> {
+  const client = await connectAs('superuser', { server, database: 'postgres' })
+  const seen = new Set<number>()
+  let stopped = false
+  const poll = async (): Promise<void> => {
+    while (!stopped) {
+      const { rows } = await client.query<{ pid: number }>(
+        `SELECT pid FROM pg_stat_activity
+          WHERE usename = $1 AND application_name = 'foretagskallan-db' AND wait_event_type = 'Lock'`,
+        [LOGINS[login]]
+      )
+      for (const row of rows) seen.add(row.pid)
+      await sleep(intervalMs)
+    }
+  }
+  let failure: unknown = undefined
+  const polling = poll().catch((error: unknown) => {
+    failure = error
+  })
+  return {
+    stop: async () => {
+      stopped = true
+      await polling
+      await client.end().catch(() => {})
+      if (failure !== undefined) throw failure
+      return [...seen].sort((a, b) => a - b)
+    },
+  }
+}
+
+/** What runCliWatchingLockWaits saw. */
+export interface WatchedCliResult extends CliResult {
+  /** From just before the child process was spawned until it closed. */
+  elapsedMs: number
+  /** Every pid of `login` seen waiting on a lock while the command ran. */
+  lockWaitPids: number[]
+}
+
+/**
+ * runCli, timed from just before the child is spawned until it closes, with watchLockWaits
+ * polling the server from before the spawn until the child has closed.
+ */
+export async function runCliWatchingLockWaits(
+  server: ServerInfo,
+  login: LoginKey,
+  script: CliScript,
+  env: Readonly<Record<string, string | undefined>>,
+  options: RunCliOptions = {}
+): Promise<WatchedCliResult> {
+  const watcher = await watchLockWaits(server, login)
+  const started = Date.now()
+  let result: CliResult
+  try {
+    result = await runCli(script, env, options)
+  } catch (error) {
+    await watcher.stop().catch(() => [])
+    throw error
+  }
+  const elapsedMs = Date.now() - started
+  return { ...result, elapsedMs, lockWaitPids: await watcher.stop() }
 }

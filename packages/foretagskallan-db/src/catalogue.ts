@@ -1000,8 +1000,48 @@ export async function checkRls(db: Queryable): Promise<Difference[]> {
 }
 
 /**
- * The embedding column is vector(1536); it has exactly one index, HNSW with vector_cosine_ops;
- * the statistics target on access_paths is 1000.
+ * Every index on a table in our schema is valid, ready and live (pg_index.indisvalid,
+ * indisready, indislive; indcheckxmin is ignored). Knex's own tables are included. One line per
+ * index that is not, listing only the flags that are false.
+ */
+export async function checkIndexes(db: Queryable): Promise<Difference[]> {
+  const rows = await queryRows<{
+    index: string
+    table: string
+    valid: boolean
+    ready: boolean
+    live: boolean
+  }>(
+    db,
+    `SELECT ic.relname AS index, t.relname AS table,
+            i.indisvalid AS valid, i.indisready AS ready, i.indislive AS live
+       FROM pg_index i
+       JOIN pg_class ic ON ic.oid = i.indexrelid
+       JOIN pg_class t ON t.oid = i.indrelid
+       JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE n.nspname = $1 AND NOT (i.indisvalid AND i.indisready AND i.indislive)
+      ORDER BY t.relname, ic.relname`,
+    [SCHEMA_NAME]
+  )
+  return rows.map((row) => {
+    const state = [
+      row.valid ? null : 'not valid',
+      row.ready ? null : 'not ready',
+      row.live ? null : 'not live',
+    ].filter((flag) => flag !== null)
+    return difference(
+      'indexes',
+      'wrong',
+      `index ${SCHEMA_NAME}.${row.index} on ${SCHEMA_NAME}.${row.table} is not usable: ${state.join(', ')}`
+    )
+  })
+}
+
+/**
+ * The embedding column is vector(1536); it has exactly one usable index, and that index is the
+ * good one: HNSW with vector_cosine_ops on the column itself, with no expression and no
+ * condition (a partial index is not the good one). Every other index with the column as a key
+ * column is reported once. The statistics target on access_paths is 1000.
  */
 export async function checkVector(db: Queryable): Promise<Difference[]> {
   const result: Difference[] = []
@@ -1052,31 +1092,48 @@ export async function checkVector(db: Queryable): Promise<Difference[]> {
       )
     )
   }
+  // One row per index that has the column as a key column (its first such key column), with
+  // what decides whether it is the good index. Indexes that read the column only through an
+  // expression or a condition are not looked for here (architecture.md Q33).
   const indexes = await queryRows<{
     index: string
     method: string
     opclass: string
+    usable: boolean
+    plain: boolean
+    partial: boolean
   }>(
     db,
-    `SELECT ic.relname AS index, am.amname AS method, opc.opcname AS opclass
+    `SELECT ic.relname AS index, am.amname AS method, opc.opcname AS opclass,
+            (i.indisvalid AND i.indisready AND i.indislive) AS usable,
+            (i.indnkeyatts = 1 AND i.indexprs IS NULL AND i.indpred IS NULL) AS plain,
+            (i.indpred IS NOT NULL) AS partial
        FROM pg_index i
        JOIN pg_class ic ON ic.oid = i.indexrelid
        JOIN pg_am am ON am.oid = ic.relam
        JOIN pg_class t ON t.oid = i.indrelid
        JOIN pg_namespace n ON n.oid = t.relnamespace
        JOIN pg_attribute a ON a.attrelid = t.oid AND a.attname = $3
-       CROSS JOIN LATERAL unnest(i.indkey::int2[], i.indclass::oid[]) AS k(attnum, opclass)
-       JOIN pg_opclass opc ON opc.oid = k.opclass
-      WHERE n.nspname = $1 AND t.relname = $2 AND k.attnum = a.attnum
+       CROSS JOIN LATERAL (
+              SELECT k.opclass
+                FROM unnest(i.indkey::int2[], i.indclass::oid[]) WITH ORDINALITY AS k(attnum, opclass, position)
+               WHERE k.attnum = a.attnum AND k.position <= i.indnkeyatts
+               ORDER BY k.position
+               LIMIT 1) AS key
+       JOIN pg_opclass opc ON opc.oid = key.opclass
+      WHERE n.nspname = $1 AND t.relname = $2
       ORDER BY 1`,
     [SCHEMA_NAME, EXPECTED_VECTOR.table, EXPECTED_VECTOR.column]
   )
-  const good = indexes.filter(
+  // An index that is not valid, ready and live is reported by the indexes area alone.
+  const usable = indexes.filter((i) => i.usable)
+  const good = usable.find(
     (i) =>
       i.method === EXPECTED_VECTOR.indexMethod &&
-      i.opclass === EXPECTED_VECTOR.operatorClass
+      i.opclass === EXPECTED_VECTOR.operatorClass &&
+      i.plain
   )
-  if (good.length === 0) {
+  if (!good) {
     result.push(
       difference(
         'vector',
@@ -1085,13 +1142,13 @@ export async function checkVector(db: Queryable): Promise<Difference[]> {
       )
     )
   }
-  for (const index of indexes) {
-    if (!good.includes(index) || good.indexOf(index) > 0) {
+  for (const index of usable) {
+    if (index !== good) {
       result.push(
         difference(
           'vector',
           'unexpected',
-          `${column} has another index ${index.index} (${index.method}, ${index.opclass})`
+          `${column} has another index ${index.index} (${index.method}, ${index.opclass}${index.partial ? ', partial' : ''})`
         )
       )
     }
@@ -1124,6 +1181,7 @@ export const CATALOGUE_CHECKS: readonly {
   { area: 'rls', run: checkRls },
   { area: 'policies', run: checkPolicies },
   { area: 'policy-dependencies', run: checkPolicyDependencies },
+  { area: 'indexes', run: checkIndexes },
   { area: 'vector', run: checkVector },
 ]
 

@@ -1,5 +1,5 @@
 import pg from 'pg'
-import type { Knex } from 'knex'
+import knex, { type Knex } from 'knex'
 
 /**
  * Everything needed to open one connection. Every field is required: node-pg silently
@@ -17,6 +17,11 @@ export interface ConnectionConfig {
 export interface ConnectOptions {
   /** Open the session with default_transaction_read_only=on. */
   readOnly?: boolean
+  /**
+   * Open the session with lock_timeout set to this many whole seconds, as a startup setting
+   * (`-c lock_timeout=Ns`). Only the migrate connection uses it.
+   */
+  lockTimeoutSeconds?: number
 }
 
 /**
@@ -44,6 +49,17 @@ export function pgConfig(
   const serverOptions = ['-c search_path=public']
   if (options.readOnly)
     serverOptions.push('-c default_transaction_read_only=on')
+  if (options.lockTimeoutSeconds !== undefined) {
+    if (
+      !Number.isInteger(options.lockTimeoutSeconds) ||
+      options.lockTimeoutSeconds < 1
+    ) {
+      throw new Error(
+        'connection options: lockTimeoutSeconds must be a whole number of seconds, at least 1'
+      )
+    }
+    serverOptions.push(`-c lock_timeout=${options.lockTimeoutSeconds}s`)
+  }
   return {
     host: config.host,
     port: config.port,
@@ -58,7 +74,81 @@ export function pgConfig(
   }
 }
 
-/** Open a new client. The caller ends it. */
+/** SQLSTATE invalid_password: the server refused the login's password, or the login does not exist. */
+export const INVALID_PASSWORD = '28P01'
+
+/**
+ * Opening a connection failed before the server answered: refused, unresolved, unreachable,
+ * timed out, or closed during start-up. Such an error has no SQLSTATE. The host and port are the
+ * package's own config, never node-pg's. `reason` is node-pg's message, else its error code, else
+ * empty; it never holds a password. The message is one line.
+ */
+export class ConnectionFailedError extends Error {
+  constructor(
+    readonly host: string,
+    readonly port: number,
+    readonly reason: string,
+    options: { cause: unknown }
+  ) {
+    super(
+      `could not connect to the server at ${host}:${port}` +
+        (reason === '' ? '' : ` (${reason})`),
+      options
+    )
+    this.name = 'ConnectionFailedError'
+  }
+}
+
+/**
+ * The server refused a login's password (SQLSTATE 28P01). PostgreSQL gives the same answer for a
+ * wrong password and for a login that does not exist. The message and `code` are the server's.
+ */
+export class LoginRefusedError extends Error {
+  readonly code = INVALID_PASSWORD
+  constructor(
+    readonly user: string,
+    cause: pg.DatabaseError
+  ) {
+    super(cause.message, { cause })
+    this.name = 'LoginRefusedError'
+  }
+}
+
+function connectFailureReason(error: unknown): string {
+  if (error instanceof Error && error.message !== '') return error.message
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = error.code
+    if ((typeof code === 'string' || typeof code === 'number') && code !== '')
+      return String(code)
+  }
+  return ''
+}
+
+/**
+ * The one place that classifies an error from opening a connection. An error the server sent
+ * (a node-pg DatabaseError, which carries a SQLSTATE) passes through, except 28P01, which becomes
+ * a LoginRefusedError. Any other error was raised before the server answered and becomes a
+ * ConnectionFailedError naming the configured host and port.
+ */
+function connectError(error: unknown, config: ConnectionConfig): Error {
+  if (error instanceof pg.DatabaseError) {
+    return error.code === INVALID_PASSWORD
+      ? new LoginRefusedError(config.user, error)
+      : error
+  }
+  return new ConnectionFailedError(
+    config.host,
+    config.port,
+    connectFailureReason(error),
+    { cause: error }
+  )
+}
+
+/**
+ * Open a new client. The caller ends it. A failure to connect rejects with a
+ * ConnectionFailedError, a refused password with a LoginRefusedError, and any other error from the
+ * server with node-pg's own error.
+ */
 export async function connect(
   config: ConnectionConfig,
   options: ConnectOptions = {}
@@ -66,7 +156,11 @@ export async function connect(
   const client = new pg.Client(pgConfig(config, options))
   // An idle client whose server goes away emits 'error'; without a listener that kills the process.
   client.on('error', () => {})
-  await client.connect()
+  try {
+    await client.connect()
+  } catch (error) {
+    throw connectError(error, config)
+  }
   return client
 }
 
@@ -81,17 +175,40 @@ export function createPool(
   return pool
 }
 
-/** knex settings built from the same helper, so knex never falls back to the environment either. */
+/**
+ * knex settings built from the same helper, so knex never falls back to the environment either.
+ * `options` become the connection's startup settings, as for `connect`.
+ */
 export function knexConfig(
   config: ConnectionConfig,
-  extra: Omit<Knex.Config, 'client' | 'connection'> = {}
+  extra: Omit<Knex.Config, 'client' | 'connection'> = {},
+  options: ConnectOptions = {}
 ): Knex.Config {
   return {
     ...extra,
     client: 'pg',
-    connection: pgConfig(config) as Knex.PgConnectionConfig,
+    connection: pgConfig(config, options) as Knex.PgConnectionConfig,
     pool: { min: 0, max: 1 },
   }
+}
+
+/**
+ * A knex instance built from knexConfig, whose every new connection fails the way `connect` does:
+ * with a ConnectionFailedError or a LoginRefusedError.
+ */
+export function openKnex(
+  config: ConnectionConfig,
+  extra: Omit<Knex.Config, 'client' | 'connection'> = {},
+  options: ConnectOptions = {}
+): Knex {
+  const db = knex(knexConfig(config, extra, options))
+  const client: Knex.Client = db.client
+  const acquire = client.acquireRawConnection.bind(client)
+  client.acquireRawConnection = () =>
+    acquire().catch((error: unknown) => {
+      throw connectError(error, config)
+    })
+  return db
 }
 
 /** Run `work` with a new client and always end the client. */

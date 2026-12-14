@@ -22,7 +22,10 @@ export interface SuperuserCredentials {
 export interface SetupConfig {
   server: ServerAddress
   superuser: SuperuserCredentials
-  /** The passwords of the three logins. Used only when a login is created. */
+  /**
+   * The passwords of the three logins. Used to create a login that is missing, and compared
+   * with the stored password of every login (setup fails on a mismatch; it never changes one).
+   */
   passwords: Readonly<Record<LoginKey, string>>
 }
 

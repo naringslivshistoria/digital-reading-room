@@ -11,6 +11,7 @@
     "db:migrate": "tsx src/cli/migrate.ts",
     "db:check": "tsx src/cli/check.ts",
     "db:local": "tsx src/cli/local.ts",
+    "db:unlock": "tsx src/cli/unlock.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "jest",

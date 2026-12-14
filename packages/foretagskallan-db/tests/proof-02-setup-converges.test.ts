@@ -1,6 +1,8 @@
 /**
  * Proof 2 (spec section 6, Goal 3): the setup script converges, and repairs only by tightening.
- * It never changes the password of a login that exists, whatever the environment says.
+ * It never changes the password of a login that exists, whatever the environment says. Changed
+ * by review fixes 1 (goal 7, F2): with a different password in the environment, setup now exits
+ * 1 naming that login, and still changes no password.
  */
 import { ENV } from '../src/config'
 import { runSetup } from '../src/setup'
@@ -105,7 +107,7 @@ describe('Proof 2: the setup script converges and repairs only by tightening', (
     }
   })
 
-  it('a run with a different reader password changes nothing: the original password still logs in, the different one is refused', async () => {
+  it('a run with a different reader password exits 1 naming the reader and changes nothing: the original password still logs in, the different one is refused', async () => {
     const original = testPasswords()
     const different = { ...original, reader: newPasswords().reader }
     expect(different.reader).not.toBe(original.reader)
@@ -128,8 +130,11 @@ describe('Proof 2: the setup script converges and repairs only by tightening', (
       ...cliEnvFor(mainServer(), different),
       [ENV.readerPassword]: different.reader,
     })
-    expect(result.stderr).toBe('')
-    expect(result.exitCode).toBe(0)
+    expect(result.stderr.split('\n').filter(Boolean)).toEqual([
+      `password mismatch: ${READER}: the stored password is different from ${ENV.readerPassword}`,
+      'setup: no password was changed; rotate each password named above by hand (see "Rotating a password" in the package README)',
+    ])
+    expect(result.exitCode).toBe(1)
     expect(result.lines).toEqual(['setup: no change'])
     expect(await verifierHash()).toBe(storedBefore)
 

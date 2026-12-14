@@ -4,7 +4,11 @@
  */
 import { execFile } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { connect, type ConnectionConfig } from './connection'
+import {
+  connect,
+  ConnectionFailedError,
+  type ConnectionConfig,
+} from './connection'
 
 export interface DockerResult {
   stdout: string
@@ -153,7 +157,10 @@ export async function waitForPostgres(
       }
     } catch (error) {
       const code = (error as { code?: string }).code
-      lastError = error instanceof Error ? error.message : String(error)
+      // node-pg's own reason, as before: this function names the host and port itself.
+      const reason =
+        error instanceof ConnectionFailedError ? error.cause : error
+      lastError = reason instanceof Error ? reason.message : String(reason)
       if (code === '28P01' || code === '28000') {
         throw new Error(
           `the server at ${config.host}:${config.port} refused the login ${config.user}: ${lastError}`,

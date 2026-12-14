@@ -27,3 +27,9 @@ export const SCHEMA_NAME = 'public'
 /** The package root, resolved from this file's location, never from the working directory. */
 export const PACKAGE_ROOT = path.resolve(__dirname, '..')
 export const MIGRATIONS_DIRECTORY = path.join(PACKAGE_ROOT, 'migrations')
+
+/**
+ * The longest "migrate to latest" waits for any one lock, in seconds (spec fix 1, D3). A startup
+ * setting of the migrate connection only, never a login setting.
+ */
+export const MIGRATE_LOCK_TIMEOUT_SECONDS = 2

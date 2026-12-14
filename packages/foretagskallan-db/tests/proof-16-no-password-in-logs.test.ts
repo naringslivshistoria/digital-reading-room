@@ -10,20 +10,23 @@
  *     settings the setup script used before (log_statement, log_min_error_statement,
  *     log_min_duration_statement) still reaches the log, through the sampling and parse-tree
  *     flags.
- * (b) Two db:setup runs: the first creates the logins, the second runs with other values.
+ * (b) Two db:setup runs: the first creates the logins, the second runs with other values and
+ *     (since review fixes 1, goal 7) exits 1 naming all three logins, changing no password. A
+ *     third run with the first values is the control: no change, exit 0.
  * (c) The password-bearing statement itself forced to fail: createLoginRole for a login that
  *     already exists.
  * (d) A whole run forced to fail part-way, after the logins were created: on a second server,
  *     the database exists with ALLOW_CONNECTIONS false.
- * Then the logs of both servers hold none of the password values used and no SCRAM verifier,
- * and the package directory (node_modules aside) holds none of the values either.
+ * Then the logs of both servers hold none of the password values used, none of the verifiers
+ * stored on the first server, and no SCRAM verifier at all, and the package directory
+ * (node_modules aside) holds none of the values either.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { ENV } from '../src/config'
-import { PACKAGE_ROOT, type LoginKey } from '../src/constants'
+import { LOGIN_KEYS, PACKAGE_ROOT, type LoginKey } from '../src/constants'
 import { createLoginRole } from '../src/setup'
 import {
   cliEnvFor,
@@ -114,6 +117,21 @@ describe('Proof 16: no password is in git, and none reaches the server log', () 
   const secondRun = newPasswords()
   const forcedStatement = newPasswords()
   const partWay = newPasswords()
+  /** The verifiers stored on the first server by the first db:setup run, read in (b). */
+  let firstVerifiers: string[] = []
+
+  /** The stored password of each login on the first server, read as the superuser. */
+  const storedOnFirst = () =>
+    withConnection(
+      'superuser',
+      async (client) =>
+        (
+          await client.query<{ password: string }>(
+            `SELECT rolpassword AS password FROM pg_authid WHERE rolname LIKE 'foretagskallan%' ORDER BY rolname`
+          )
+        ).rows.map((row) => row.password),
+      { server: first, database: 'postgres' }
+    )
 
   beforeAll(async () => {
     ;[first, second] = await Promise.all([
@@ -178,7 +196,7 @@ describe('Proof 16: no password is in git, and none reaches the server log', () 
     ])
   })
 
-  it('(b) two db:setup runs: the first creates the logins, the second changes nothing; neither prints a password', async () => {
+  it('(b) two db:setup runs: the first creates the logins, the second exits 1 naming all three and changes no password; neither prints a password', async () => {
     const created = await runCli('db:setup', cliEnvFor(first, firstRun))
     expect(created.stderr).toBe('')
     expect(created.exitCode).toBe(0)
@@ -189,11 +207,47 @@ describe('Proof 16: no password is in git, and none reaches the server log', () 
     )
     expectNoValueIn(created, [...values(firstRun), first.superuserPassword])
 
+    firstVerifiers = await storedOnFirst()
+    expect(firstVerifiers).toHaveLength(3)
+
     const again = await runCli('db:setup', cliEnvFor(first, secondRun))
-    expect(again.stderr).toBe('')
-    expect(again.exitCode).toBe(0)
+    expect(again.stderr.split('\n').filter(Boolean)).toEqual([
+      `password mismatch: foretagskallan_owner: the stored password is different from ${ENV.ownerPassword}`,
+      `password mismatch: foretagskallan_writer: the stored password is different from ${ENV.writerPassword}`,
+      `password mismatch: foretagskallan_reader: the stored password is different from ${ENV.readerPassword}`,
+      'setup: no password was changed; rotate each password named above by hand (see "Rotating a password" in the package README)',
+    ])
+    expect(again.exitCode).toBe(1)
     expect(again.lines).toEqual(['setup: no change'])
-    expectNoValueIn(again, [...values(secondRun), first.superuserPassword])
+    expectNoValueIn(again, [
+      ...values(secondRun),
+      first.superuserPassword,
+      ...firstVerifiers,
+    ])
+
+    // No stored password changed: the first run's values still log in, the second run's are refused.
+    expect(await storedOnFirst()).toEqual(firstVerifiers)
+    for (const key of LOGIN_KEYS) {
+      const client = await connectAs(key, {
+        server: first,
+        passwords: firstRun,
+      })
+      await client.end()
+      await expect(
+        connectAs(key, { server: first, passwords: secondRun })
+      ).rejects.toMatchObject({ code: '28P01' })
+    }
+
+    // Control: with the first run's values, the same command changes nothing and exits 0.
+    const control = await runCli('db:setup', cliEnvFor(first, firstRun))
+    expect(control.stderr).toBe('')
+    expect(control.exitCode).toBe(0)
+    expect(control.lines).toEqual(['setup: no change'])
+    expectNoValueIn(control, [
+      ...values(firstRun),
+      first.superuserPassword,
+      ...firstVerifiers,
+    ])
   })
 
   it('(c) createLoginRole for a login that already exists fails, and its error carries neither the password nor the verifier', async () => {
@@ -282,7 +336,9 @@ describe('Proof 16: no password is in git, and none reaches the server log', () 
       ...values(partWay),
       first.superuserPassword,
       second.superuserPassword,
+      ...firstVerifiers,
     ]
+    expect(firstVerifiers).toHaveLength(3)
     const failures = new Map([
       [first, 'ERROR:  role "foretagskallan_owner" already exists'],
       [

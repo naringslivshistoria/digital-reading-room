@@ -43,6 +43,7 @@ export type CheckArea =
   | 'rls'
   | 'policies'
   | 'policy-dependencies'
+  | 'indexes'
   | 'vector'
 
 export type DifferenceKind = 'unexpected' | 'missing' | 'wrong'

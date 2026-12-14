@@ -2,11 +2,19 @@
  * The setup script (spec Goal 3), run by hand as a superuser. It reads the server's state,
  * compares it with the closed list, and only then issues statements: one per difference, each
  * followed by one `change: ` line. It never drops anything, never changes the password of a
- * login that exists, and never grants anything outside the list.
+ * login that exists, and never grants anything outside the list. Last, it compares each login's
+ * stored password with the one in its config, in this process, and fails on a mismatch.
  */
 import pg from 'pg'
-import { DATABASE_NAME, LOGIN_KEYS, LOGINS, type LoginName } from './constants'
-import { superuserConnection, type SetupConfig } from './config'
+import {
+  DATABASE_NAME,
+  LOGIN_KEYS,
+  LOGIN_NAMES,
+  LOGINS,
+  type LoginKey,
+  type LoginName,
+} from './constants'
+import { ENV, superuserConnection, type SetupConfig } from './config'
 import {
   connect,
   ident,
@@ -25,13 +33,107 @@ import {
   expectedAttributeClause,
   type Deviation,
 } from './deviations'
-import { isPrintableAscii, scramSha256Verifier } from './scram'
+import {
+  compareStoredPassword,
+  isPrintableAscii,
+  MAX_SCRAM_ITERATIONS,
+  scramSha256Verifier,
+} from './scram'
 
 export class SetupError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'SetupError'
   }
+}
+
+/** Why a login's stored password does not match the one in the config. */
+export type PasswordMismatchReason =
+  | { kind: 'different' }
+  | { kind: 'none' }
+  | { kind: 'not-scram' }
+  | { kind: 'above-cap'; iterations: number }
+
+export interface PasswordMismatch {
+  key: LoginKey
+  login: LoginName
+  reason: PasswordMismatchReason
+}
+
+/** The variable that holds each login's password, for the mismatch lines. */
+const PASSWORD_VARIABLE: Readonly<Record<LoginKey, string>> = {
+  owner: ENV.ownerPassword,
+  writer: ENV.writerPassword,
+  reader: ENV.readerPassword,
+}
+
+function mismatchLine(key: LoginKey, reason: PasswordMismatchReason): string {
+  const prefix = `password mismatch: ${LOGINS[key]}: `
+  switch (reason.kind) {
+    case 'different':
+      return `${prefix}the stored password is different from ${PASSWORD_VARIABLE[key]}`
+    case 'none':
+      return `${prefix}no password is stored`
+    case 'not-scram':
+      return `${prefix}the stored password is not SCRAM-SHA-256`
+    case 'above-cap':
+      return `${prefix}the stored verifier has ${reason.iterations} iterations, above the cap of ${MAX_SCRAM_ITERATIONS}`
+  }
+}
+
+/**
+ * Thrown by runSetup, after every other repair and after its `change:` and count lines, when a
+ * login's stored password does not match its config. Setup changed no password. `lines` are the
+ * lines for stderr: one per mismatched login (owner, writer, reader order), then what to do.
+ */
+export class PasswordMismatchError extends SetupError {
+  readonly lines: readonly string[]
+
+  constructor(
+    readonly mismatches: readonly PasswordMismatch[],
+    /** The changes the run made before it failed, as in SetupResult. */
+    readonly changes: readonly string[]
+  ) {
+    super(mismatchLines(mismatches).join('\n'))
+    this.name = 'PasswordMismatchError'
+    this.lines = mismatchLines(mismatches)
+  }
+}
+
+function mismatchLines(mismatches: readonly PasswordMismatch[]): string[] {
+  return [
+    ...mismatches.map((m) => mismatchLine(m.key, m.reason)),
+    'setup: no password was changed; rotate each password named above by hand (see "Rotating a password" in the package README)',
+  ]
+}
+
+/**
+ * Compare each login's stored password with its config, here in this process. The query
+ * carries only the login names: neither a password nor a verifier is ever sent to the server,
+ * so neither can reach its log. Returns the mismatches in owner, writer, reader order.
+ */
+async function passwordMismatches(
+  db: Queryable,
+  config: SetupConfig
+): Promise<PasswordMismatch[]> {
+  const rows = await queryRows<{ name: string; password: string | null }>(
+    db,
+    `SELECT rolname AS name, rolpassword AS password FROM pg_authid WHERE rolname = ANY($1::text[])`,
+    [LOGIN_NAMES]
+  )
+  const mismatches: PasswordMismatch[] = []
+  for (const key of LOGIN_KEYS) {
+    const login = LOGINS[key]
+    const row = rows.find((r) => r.name === login)
+    if (!row) throw new SetupError(`internal: login ${login} does not exist`)
+    const comparison = compareStoredPassword(
+      row.password,
+      config.passwords[key]
+    )
+    if (comparison.kind !== 'match')
+      mismatches.push({ key, login, reason: comparison })
+  }
+  return mismatches
 }
 
 export interface SetupResult {
@@ -131,7 +233,9 @@ function passwordProblems(config: SetupConfig): string[] {
  * Make the server match the parts of the closed list that only a superuser can set: the three
  * logins (attributes, settings, memberships), the database (owner, rights), and inside it the
  * extension, the schema's rights and the default privileges. Prints each change through `log`
- * as `change: …`, and last `setup: no change` or `setup: N change(s)`.
+ * as `change: …`, and last `setup: no change` or `setup: N change(s)`. Then, if a login's
+ * stored password does not match its config (different, none, not SCRAM-SHA-256, or a verifier
+ * above MAX_SCRAM_ITERATIONS), throws PasswordMismatchError. It never changes a stored password.
  */
 export async function runSetup(
   config: SetupConfig,
@@ -180,6 +284,7 @@ export async function runSetup(
 
   let maintenance: pg.Client | undefined
   let database: pg.Client | undefined
+  let mismatches: PasswordMismatch[]
   try {
     maintenance = await connect(superuserConnection(config))
     const superuser = await preflight(maintenance)
@@ -222,6 +327,9 @@ export async function runSetup(
         `setup could not make the server match the list:\n${remaining.map((d) => `  ${d.message}`).join('\n')}`
       )
     }
+
+    // The passwords: compared here, never changed.
+    mismatches = await passwordMismatches(maintenance, config)
   } finally {
     await database?.end().catch(() => {})
     await maintenance?.end().catch(() => {})
@@ -231,5 +339,7 @@ export async function runSetup(
       ? 'setup: no change'
       : `setup: ${changes.length} change(s)`
   )
+  if (mismatches.length > 0)
+    throw new PasswordMismatchError(mismatches, changes)
   return { changes }
 }
