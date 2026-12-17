@@ -1,0 +1,366 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: 'Publico Text';
+  src: url('./assets/fonts/PublicoText-Roman.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Publico Text';
+  src: url('./assets/fonts/PublicoText-Italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Publico Text';
+  src: url('./assets/fonts/PublicoText-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Centrale Sans Regular';
+  src: url('./assets/fonts/CentraleSans-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Centrale Sans Medium';
+  src: url('./assets/fonts/CentraleSans-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Centrale Sans Bold';
+  src: url('./assets/fonts/CentraleSans-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Tokens from Figma (AI-sök). The variable names mirror Figma's variables. */
+:root {
+  --background-muted: #fef7f1;
+  --container-surface-default: #ffffff;
+  --container-border-default: #f0ebdb;
+  --input-border-default: #ddddde;
+  --input-border-error: #de3831;
+  --text-default: #191714;
+  --text-muted: #6e7174;
+  --input-field-content-default: #191714;
+  --button-surface-primary-default: #bd3930;
+  --button-surface-primary-hover: #6d1f19;
+  --brand-maroon: #6d1f19;
+  --button-content-primary-default: #ffffff;
+  --focus-ring: #191714;
+  --error: #bd2823;
+  --shadow-floating: 0 4px 20px rgba(0, 0, 0, 0.05);
+  --text-minimal: #736e59;
+  --icon-minimal: #adafaf;
+  --list-item-surface: #ffffff;
+  --list-item-surface-hover: #fbeae9;
+  --chip-surface: #fcebdb;
+  --chip-surface-hover: #f8dcc2;
+  --avatar-surface: #fbeae9;
+  --avatar-border: #f8d7d6;
+  --avatar-icon: #bd2823;
+  --text-contrast: #6d1f19;
+  --chat-answer-border: #f6f3e9;
+  --input-field-surface: #ffffff;
+  --input-field-border: #f6f3e9;
+  --chat-question: #fcebdb;
+  --chat-reply: #ffffff;
+  --chat-link-surface: #f2fbfd;
+  --chat-link-surface-hover: #e4f6fb;
+  --chat-link-border: #e5f7fb;
+  --button-surface-inactive: rgba(25, 23, 20, 0.05);
+  --skeleton-a: #f6f6f7;
+  --skeleton-b: #dddde0;
+  --auth-panel: #faf3ed;
+
+  /* Windows scaling (see common/windowsZoom.ts): the viewport units are divided by the zoom. */
+  --vz: 1;
+  --vw: calc(100vw / var(--vz));
+  --vh: calc(100vh / var(--vz));
+  --svh: calc(100svh / var(--vz));
+  --dvh: calc(100dvh / var(--vz));
+
+  color-scheme: light;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --background-muted: #1d1a17;
+    --container-surface-default: #282420;
+    --container-border-default: #4a4540;
+    --input-border-default: #4a4540;
+    --input-border-error: #ff7a73;
+    --text-default: #f5efe9;
+    --text-muted: #a9a49f;
+    --input-field-content-default: #f5efe9;
+    --button-surface-primary-default: #bd3930;
+    --button-surface-primary-hover: #ef4a43;
+    --brand-maroon: #f2b8b2;
+    --focus-ring: #f5efe9;
+    --error: #ff8a80;
+    --shadow-floating: 0 4px 20px rgba(0, 0, 0, 0.35);
+    --text-minimal: #b5ad93;
+    --icon-minimal: #8a8580;
+    --list-item-surface: #282420;
+    --list-item-surface-hover: #3a2826;
+    --chip-surface: #3d3128;
+    --chip-surface-hover: #4a3b30;
+    --avatar-surface: #4a2523;
+    --avatar-border: #5c2c2a;
+    --avatar-icon: #ff9a93;
+    --text-contrast: #ff7a73;
+    --chat-answer-border: #3a342e;
+    --input-field-surface: #282420;
+    --input-field-border: #3d3730;
+    --chat-question: #3d3128;
+    --chat-reply: #282420;
+    --chat-link-surface: #1e2a2d;
+    --chat-link-surface-hover: #243438;
+    --chat-link-border: #2c3c40;
+    --button-surface-inactive: rgba(255, 255, 255, 0.08);
+    --skeleton-a: #2e2a26;
+    --skeleton-b: #3f3a35;
+    --auth-panel: var(--container-surface-default);
+    color-scheme: dark;
+  }
+}
+/* The prototype's manual dark theme leaves --chat-answer-border light, kept as is. */
+:root[data-theme='dark'] {
+  --background-muted: #1d1a17;
+  --container-surface-default: #282420;
+  --container-border-default: #4a4540;
+  --input-border-default: #4a4540;
+  --input-border-error: #ff7a73;
+  --text-default: #f5efe9;
+  --text-muted: #a9a49f;
+  --input-field-content-default: #f5efe9;
+  --button-surface-primary-default: #bd3930;
+  --button-surface-primary-hover: #ef4a43;
+  --brand-maroon: #f2b8b2;
+  --focus-ring: #f5efe9;
+  --error: #ff8a80;
+  --shadow-floating: 0 4px 20px rgba(0, 0, 0, 0.35);
+  --text-minimal: #b5ad93;
+  --icon-minimal: #8a8580;
+  --list-item-surface: #282420;
+  --list-item-surface-hover: #3a2826;
+  --chip-surface: #3d3128;
+  --chip-surface-hover: #4a3b30;
+  --avatar-surface: #4a2523;
+  --avatar-border: #5c2c2a;
+  --avatar-icon: #ff9a93;
+  --text-contrast: #ff7a73;
+  --input-field-surface: #282420;
+  --input-field-border: #3d3730;
+  --chat-question: #3d3128;
+  --chat-reply: #282420;
+  --chat-link-surface: #1e2a2d;
+  --chat-link-surface-hover: #243438;
+  --chat-link-border: #2c3c40;
+  --button-surface-inactive: rgba(255, 255, 255, 0.08);
+  --skeleton-a: #2e2a26;
+  --skeleton-b: #3f3a35;
+  --auth-panel: var(--container-surface-default);
+  color-scheme: dark;
+}
+
+/* The Figma tokens as Tailwind colors, same names: bg-background-muted, text-text-default etc. */
+@theme inline {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-background-muted: var(--background-muted);
+  --color-container-surface-default: var(--container-surface-default);
+  --color-container-border-default: var(--container-border-default);
+  --color-input-border-default: var(--input-border-default);
+  --color-input-border-error: var(--input-border-error);
+  --color-text-default: var(--text-default);
+  --color-text-muted: var(--text-muted);
+  --color-text-minimal: var(--text-minimal);
+  --color-text-contrast: var(--text-contrast);
+  --color-input-field-content-default: var(--input-field-content-default);
+  --color-input-field-surface: var(--input-field-surface);
+  --color-input-field-border: var(--input-field-border);
+  --color-button-surface-primary-default: var(--button-surface-primary-default);
+  --color-button-surface-primary-hover: var(--button-surface-primary-hover);
+  --color-button-content-primary-default: var(--button-content-primary-default);
+  --color-button-surface-inactive: var(--button-surface-inactive);
+  --color-brand-maroon: var(--brand-maroon);
+  --color-focus-ring: var(--focus-ring);
+  --color-error: var(--error);
+  --color-icon-minimal: var(--icon-minimal);
+  --color-list-item-surface: var(--list-item-surface);
+  --color-list-item-surface-hover: var(--list-item-surface-hover);
+  --color-chip-surface: var(--chip-surface);
+  --color-chip-surface-hover: var(--chip-surface-hover);
+  --color-avatar-surface: var(--avatar-surface);
+  --color-avatar-border: var(--avatar-border);
+  --color-avatar-icon: var(--avatar-icon);
+  --color-chat-answer-border: var(--chat-answer-border);
+  --color-chat-question: var(--chat-question);
+  --color-chat-reply: var(--chat-reply);
+  --color-chat-link-surface: var(--chat-link-surface);
+  --color-chat-link-surface-hover: var(--chat-link-surface-hover);
+  --color-chat-link-border: var(--chat-link-border);
+  --color-skeleton-a: var(--skeleton-a);
+  --color-skeleton-b: var(--skeleton-b);
+  --color-auth-panel: var(--auth-panel);
+
+  --shadow-float: var(--shadow-floating);
+}
+
+@theme {
+  /* Centrale Sans (Regular, Medium, Bold) and Publico Text (Roman, Italic, Bold) */
+  --font-sans-bold:
+    'Centrale Sans Bold', 'Centrale Sans', 'Helvetica Neue', Arial, sans-serif;
+  --font-sans-medium:
+    'Centrale Sans Medium', 'Centrale Sans', 'Helvetica Neue', Arial, sans-serif;
+  --font-sans-regular:
+    'Centrale Sans Regular', 'Centrale Sans', 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-serif: 'Publico Text', Georgia, 'Times New Roman', serif;
+
+  /* The prototype's breakpoints: max-sm = up to 600 px, md = from 901 px, lg = from 1180 px */
+  --breakpoint-*: initial;
+  --breakpoint-sm: 601px;
+  --breakpoint-md: 901px;
+  --breakpoint-lg: 1180px;
+  --breakpoint-xl: 1601px;
+
+  /* Spacing in px, as in Figma: p-4 = 16px */
+  --spacing: 4px;
+
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: ease;
+  --ease-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --animate-page-in: page-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-dialog-in: page-in 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+}
+
+/* Low screens, for example a PC with 125-150 % scaling. Combine with sm: or md:. */
+@custom-variant low-860 (@media (max-height: 860px));
+@custom-variant low-760 (@media (max-height: 760px));
+@custom-variant low-720 (@media (max-height: 720px));
+@custom-variant low-660 (@media (max-height: 660px));
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+  }
+  html {
+    scroll-padding-top: env(safe-area-inset-top, 0px);
+  }
+  body {
+    background: var(--background-muted);
+    color: var(--text-default);
+    font-family: var(--font-serif);
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  /* Hide the browser's own show-password button (Microsoft Edge), so only ours is shown */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
+}
+
+/* Log in <-> Forgot password: the card changes size and cross-fades, the rest stands still */
+::view-transition-group(auth-card) {
+  animation-duration: 0.42s;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  overflow: hidden;
+}
+::view-transition-old(auth-card) {
+  animation: vt-out 0.12s ease-out both;
+}
+::view-transition-new(auth-card) {
+  animation: vt-in 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) 0.12s both;
+}
+@keyframes vt-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Used as animate-[name_...] in the components */
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes searching-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes word-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes source-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Text pages in the shell (Tips, Företag i arkiven): the heading and then each part glide in */
+@theme {
+  --animate-page-enter: page-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
