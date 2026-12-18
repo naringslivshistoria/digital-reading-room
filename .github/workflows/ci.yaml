@@ -45,6 +45,7 @@ jobs:
           - reading-room-frontend
           - reading-room-search
           - foretagskallan-api
+          - foretagskallan-frontend
 
     steps:
       - name: 🛎️ Checkout

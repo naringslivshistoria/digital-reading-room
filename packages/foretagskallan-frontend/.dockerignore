@@ -1,0 +1,14 @@
+.dockerignore
+Dockerfile
+
+.github
+.gitignore
+
+.eslintcache
+
+dist
+node_modules
+
+.env*
+
+README.md
